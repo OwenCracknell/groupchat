@@ -1,4 +1,4 @@
-import socket
+import socket, ssl
 import json
 import threading
 import sys
@@ -43,28 +43,32 @@ def receiveMessage(sock):
             print("Connection closed by server")
             break
 
+#ssl certification setup
+context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
+#turns off verification as we are using self-signed certificates
+context.check_hostname = False
+context.verify_mode = ssl.CERT_NONE
 
-     
 with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-    sock.connect((serverIP, serverPort))
-    
-    while True:
-        if sendUserCreds(sock):
-            break
+    with context.wrap_socket(sock, server_hostname=serverIP) as ssock:
+        ssock.connect((serverIP, serverPort))
 
-    
-    receiveMessageThread = threading.Thread(target=receiveMessage, args=(sock,))
-    receiveMessageThread.start()
-
-    while True:
-        try:
-            message = input("> ")
-            if message == "/quit":
-                sock.sendall(b"*----quit----*")  
+        while True:
+            if sendUserCreds(ssock):
                 break
-            sock.sendall(message.encode())
-        except KeyboardInterrupt:
-            sock.sendall(b"*----quit----*")
-            break
+
+        receiveMessageThread = threading.Thread(target=receiveMessage, args=(ssock,))
+        receiveMessageThread.start()
+
+        while True:
+            try:
+                message = input("> ")
+                if message == "/quit":
+                    ssock.sendall(b"*----quit----*")
+                    break
+                ssock.sendall(message.encode())
+            except KeyboardInterrupt:
+                ssock.sendall(b"*----quit----*")
+                break
     
 
