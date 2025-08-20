@@ -1,0 +1,130 @@
+import sqlite3
+import socket
+import json
+import threading
+
+serverIP = "127.0.0.1" #loopback
+serverPort = 4301
+
+clientTimeoutRate = 300 # seconds
+
+#todo by priority
+# - server crashes when client closes program abruptly
+# - add password hashing
+# - add message encryption
+
+
+#define connection and cursor
+
+#connection used to connect to db
+connection = sqlite3.connect("users.db")
+
+#cursor used to create and motify tables within db
+
+cursor = connection.cursor()
+
+createUserTableCommand = """CREATE TABLE IF NOT EXISTS
+users(username TEXT PRIMARY KEY, passhash TEXT)"""
+
+cursor.execute(createUserTableCommand)
+
+def addUser(username, passhash):
+    cursor.execute(f"INSERT OR IGNORE INTO users VALUES ('{username}','{passhash}')")
+    connection.commit();
+
+#test clients
+addUser("bob", "pass")
+addUser("tim", "pass")
+
+def login(username, providedPassHash, ip):
+    with sqlite3.connect("users.db") as connection:
+        cursor = connection.cursor()
+        cursor.execute(f"SELECT passhash FROM users WHERE username = ?", (username,))
+        correctPassHash = cursor.fetchone()
+        if correctPassHash is None:
+            return False
+        correctPassHash = correctPassHash[0]
+        if correctPassHash == providedPassHash:
+            return True
+        return False
+
+#tcp socket
+connectedClientSockets = []
+connectedClientThreads = []
+
+def sendMessage(user, message):
+    disconected = []
+    message = f"{user}:   {message}"
+    message = message.encode()
+    for sock in connectedClientSockets:
+        try:
+            sock.sendall(message)
+        except (BrokenPipeError, ConnectionResetError):
+            disconected.append(sock)
+    for sock in disconected:
+        connectedClientSockets.remove(sock)
+
+def handleClient(clientSocket, addr):
+    loggedIn = False
+    failedLoginAttempts = 0
+    with clientSocket:
+        clientSocket.settimeout(clientTimeoutRate)
+        print(f"{addr} connected")
+
+        while failedLoginAttempts < 3:
+            try:
+                data = clientSocket.recv(1024)
+                data = data.decode() #from bytes to string
+                if not data: #client closed connection
+                    break
+                elif data == "*----quit----*" and loggedIn == True:
+                    exitMessage = f"{user} has left the chat"
+                    sendMessage("Server", exitMessage)
+                    connectedClientSockets.remove(clientSocket)
+                    break
+            except (BrokenPipeError, ConnectionResetError):
+                connectedClientSockets.remove(clientSocket)
+                break
+
+            if loggedIn != True:
+                try:
+                    creds = json.loads(data)
+
+                    user = creds.get("user")
+                    passwrd = creds.get("pass")
+
+                    if user and passwrd:
+                        if login(user, passwrd, addr):
+                            clientSocket.sendall(b"login successful, Welcome")
+                            print(f"{user} loggedIn with ip: {addr}")
+                            loggedIn = True
+                            connectedClientSockets.append(clientSocket)
+
+                        else:
+                            clientSocket.sendall(b"login failed")
+                            print("login failed")
+                            failedLoginAttempts = failedLoginAttempts +1
+                    else:
+                        clientSocket.sendall(b"incorrect formmat")
+                        print("login incorrect formmat")
+                        failedLoginAttempts = failedLoginAttempts +1
+                except json.JSONDecodeError:
+                    clientSocket.sendall(b"invalid login request, please login")
+                    print("login invalid login request")
+                    failedLoginAttempts = failedLoginAttempts +1
+            else:
+                sendMessage(user, data)
+                
+
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+
+    sock.bind((serverIP, serverPort))
+
+    sock.listen()
+    while True:
+        conn, addr = sock.accept()
+        clientThread = threading.Thread(target=handleClient, args=(conn, addr))
+        connectedClientThreads.append(clientThread)
+        clientThread.start()
+    
+                
