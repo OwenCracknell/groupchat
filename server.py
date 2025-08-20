@@ -4,14 +4,13 @@ import json
 import threading
 
 serverIP = "127.0.0.1" #loopback
-serverPort = 4301
+serverPort = 4302
 
 clientTimeoutRate = 300 # seconds
 
 #todo by priority
-# - server crashes when client closes program abruptly
-# - add password hashing
-# - add message encryption
+# - add password hashing :: create branch for new feature
+# - add message encryption :: create branch for new feature
 
 
 #define connection and cursor
@@ -50,7 +49,6 @@ def login(username, providedPassHash, ip):
 
 #tcp socket
 connectedClientSockets = []
-connectedClientThreads = []
 
 def sendMessage(user, message):
     disconected = []
@@ -59,10 +57,11 @@ def sendMessage(user, message):
     for sock in connectedClientSockets:
         try:
             sock.sendall(message)
-        except (BrokenPipeError, ConnectionResetError):
+        except (BrokenPipeError, ConnectionResetError, OSError): # errors related to socket disconnection
             disconected.append(sock)
     for sock in disconected:
         connectedClientSockets.remove(sock)
+        sendMessage("Server", f"a user has disconnected")
 
 def handleClient(clientSocket, addr):
     loggedIn = False
@@ -82,7 +81,7 @@ def handleClient(clientSocket, addr):
                     sendMessage("Server", exitMessage)
                     connectedClientSockets.remove(clientSocket)
                     break
-            except (BrokenPipeError, ConnectionResetError):
+            except (BrokenPipeError, ConnectionResetError, OSError): #errors related to socket disconnection
                 connectedClientSockets.remove(clientSocket)
                 break
 
@@ -122,9 +121,13 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
 
     sock.listen()
     while True:
-        conn, addr = sock.accept()
-        clientThread = threading.Thread(target=handleClient, args=(conn, addr))
-        connectedClientThreads.append(clientThread)
-        clientThread.start()
-    
-                
+        try:
+            conn, addr = sock.accept()
+            clientThread = threading.Thread(target=handleClient, args=(conn, addr))
+            clientThread.start()
+        #close client sockets and sqlite connection on keyboard interrupt
+        except (KeyboardInterrupt):
+            for clientSocket in connectedClientSockets: 
+                clientSocket.close()
+            connection.close()
+            break

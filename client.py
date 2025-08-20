@@ -4,7 +4,7 @@ import threading
 import sys
 
 serverIP = "127.0.0.1"  # The server's hostname or IP address
-serverPort = 4301  # The port used by the server
+serverPort = 4302  # The port used by the server
 
 def sendUserCreds(sock):
     print("     Login       ")
@@ -62,7 +62,6 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             if message == "/quit":
                 sock.sendall(b"*----quit----*")  
                 break
-            #will only send if its done twice i dont know if its a loop back issue or what
             sock.sendall(message.encode())
         except KeyboardInterrupt:
             sock.sendall(b"*----quit----*")
