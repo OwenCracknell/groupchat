@@ -2,7 +2,6 @@ import sqlite3
 import socket, ssl
 import json
 import threading
-import hashlib
 import bcrypt
 
 serverIP = "127.0.0.1" #loopback
