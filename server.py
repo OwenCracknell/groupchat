@@ -3,16 +3,12 @@ import socket, ssl
 import json
 import threading
 import hashlib
+import bcrypt
 
 serverIP = "127.0.0.1" #loopback
 serverPort = 4300
 
 clientTimeoutRate = 300 # seconds
-
-#todo by priority
-# - add password hashing :: create branch for new feature
-# - add message encryption :: create branch for new feature
-
 
 #define connection and cursor
 
@@ -29,10 +25,8 @@ users(username TEXT PRIMARY KEY, passhash TEXT)"""
 cursor.execute(createUserTableCommand)
 
 def addUser(username, passwrd):
-    sha = hashlib.sha256() # hash obj needs to be created for each pass as update just appends
-    sha.update(passwrd.encode())
-    passhash = sha.hexdigest()
-    cursor.execute(f"INSERT OR IGNORE INTO users VALUES ('{username}','{passhash}')")
+    passhash = bcrypt.hashpw(passwrd.encode(), bcrypt.gensalt()) #generate hash password
+    cursor.execute(f"INSERT OR IGNORE INTO users VALUES (?, ?)", (username, passhash))
     connection.commit();
 
 #test clients
@@ -40,21 +34,18 @@ addUser("bob", "pass")
 addUser("tim", "pass")
 
 def login(username, providedPass, ip):
-    sha = hashlib.sha256()
     with sqlite3.connect("users.db") as connection:
         cursor = connection.cursor()
         cursor.execute(f"SELECT passhash FROM users WHERE username = ?", (username,))
         correctPassHash = cursor.fetchone()
-        if correctPassHash is None:
+        if correctPassHash is None: #username not found
             return False
-        correctPassHash = correctPassHash[0]
-        sha.update(providedPass.encode())
-        providedPassHash = sha.hexdigest()
-        if correctPassHash == providedPassHash:
+        correctPassHash = correctPassHash[0] #extract hash from tuple
+        if bcrypt.checkpw(providedPass.encode(), correctPassHash): #bcrypt handles salt
             return True
         return False
 
-#tcp socket
+#tcp sockets
 connectedClientSockets = []
 
 def sendMessage(user, message):
