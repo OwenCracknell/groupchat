@@ -4,7 +4,7 @@ import threading
 import sys
 
 serverIP = "127.0.0.1"  # The server's hostname or IP address
-serverPort = 4302  # The port used by the server
+serverPort = 4300  # The port used by the server
 
 def sendUserCreds(sock):
     print("     Login       ")

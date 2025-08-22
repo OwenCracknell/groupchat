@@ -2,9 +2,10 @@ import sqlite3
 import socket, ssl
 import json
 import threading
+import hashlib
 
 serverIP = "127.0.0.1" #loopback
-serverPort = 4302
+serverPort = 4300
 
 clientTimeoutRate = 300 # seconds
 
@@ -27,7 +28,10 @@ users(username TEXT PRIMARY KEY, passhash TEXT)"""
 
 cursor.execute(createUserTableCommand)
 
-def addUser(username, passhash):
+def addUser(username, passwrd):
+    sha = hashlib.sha256() # hash obj needs to be created for each pass as update just appends
+    sha.update(passwrd.encode())
+    passhash = sha.hexdigest()
     cursor.execute(f"INSERT OR IGNORE INTO users VALUES ('{username}','{passhash}')")
     connection.commit();
 
@@ -35,7 +39,8 @@ def addUser(username, passhash):
 addUser("bob", "pass")
 addUser("tim", "pass")
 
-def login(username, providedPassHash, ip):
+def login(username, providedPass, ip):
+    sha = hashlib.sha256()
     with sqlite3.connect("users.db") as connection:
         cursor = connection.cursor()
         cursor.execute(f"SELECT passhash FROM users WHERE username = ?", (username,))
@@ -43,6 +48,8 @@ def login(username, providedPassHash, ip):
         if correctPassHash is None:
             return False
         correctPassHash = correctPassHash[0]
+        sha.update(providedPass.encode())
+        providedPassHash = sha.hexdigest()
         if correctPassHash == providedPassHash:
             return True
         return False
