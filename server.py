@@ -10,6 +10,16 @@ serverPort = 4300
 
 clientTimeoutRate = 300 # seconds
 
+def commandPrompt():
+    while True:
+        command = input("> ")
+        if command == "addUser":
+            username = input("Enter username: ")
+            password = input("Enter password: ")
+            addUser(username, password)
+        else:
+            print("Unknown command")
+
 #define connection and cursor
 
 #connection used to connect to db
@@ -25,13 +35,11 @@ users(username TEXT PRIMARY KEY, passhash TEXT)"""
 cursor.execute(createUserTableCommand)
 
 def addUser(username, passwrd):
-    passhash = bcrypt.hashpw(passwrd.encode(), bcrypt.gensalt()) #generate hash password
-    cursor.execute(f"INSERT OR IGNORE INTO users VALUES (?, ?)", (username, passhash))
-    connection.commit();
-
-#test clients
-addUser("bob", "pass")
-addUser("tim", "pass")
+    with sqlite3.connect("users.db") as connection:
+        cursor = connection.cursor()
+        passhash = bcrypt.hashpw(passwrd.encode(), bcrypt.gensalt()) #generate hash password
+        cursor.execute(f"INSERT OR IGNORE INTO users VALUES (?, ?)", (username, passhash))
+        connection.commit();
 
 def login(username, providedPass, ip):
     with sqlite3.connect("users.db") as connection:
@@ -111,6 +119,9 @@ def handleClient(clientSocket, addr):
                     failedLoginAttempts = failedLoginAttempts +1
             else:
                 sendMessage(user, data)
+
+commandThread = threading.Thread(target=commandPrompt)
+commandThread.start()
 
 #ssl certification
 context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
