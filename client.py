@@ -2,45 +2,41 @@ import socket, ssl
 import json
 import threading
 import sys
+from websockets.sync.server import serve
 
-serverIP = "127.0.0.1"  # The server's hostname or IP address
-serverPort = 4300  # The port used by the server
+serverIP = "127.0.0.1"  # server hostname or ip, loopback for now
+serverPort = 4300
 
-def sendUserCreds(sock):
-    print("     Login       ")
-    user = input("Username: ")
-    passwrd = input("Password:   ")
+websocketPort = 4301  # port for frontend websocket
+
+def sendUserCreds(sock, user, passwrd):
     creds = '{"user":"'+ user +'", "pass":"'+ passwrd +'"}'
-    print("logging in as: "+creds)
     sock.sendall(creds.encode())
 
     message = sock.recv(1024).decode()
 
     if message == "login successful, Welcome":
-        print(message)
         return True
     else:
-        print(message)
         return False
     
 
-def receiveMessage(sock):
-    while True:
+def receiveMessage(sock, websocket, stopEvent):
+    while not stopEvent.is_set():
         try:
             message = sock.recv(1024).decode()
-            if message and message != "login failed":
-                sys.stdout.write('\r' + ' ' * 80 + '\r')
-                print(message)
-                sys.stdout.write("> ")
-                sys.stdout.flush()
-            elif message:
-                print("login failed, incorrect username or password")
-                sendUserCreds(sock)
-            else:
-                print("Error while receiving message")
+            if message: #message received successfully 
+                #send message to websocket
+                websocket.send(json.dumps({"type": "message", "content": message}))
+                pass
+
+            else: #recieved no data
+                #send error on websocket
+                websocket.send(json.dumps({"type": "error", "message": "Error while receiving message"}))
                 break
         except:
-            print("Connection closed by server")
+            #send connection closed on websocket
+            websocket.send(json.dumps({"type": "error", "message": "Connection closed by server"}))
             break
 
 #ssl certification setup
@@ -49,26 +45,47 @@ context = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
 context.check_hostname = False
 context.verify_mode = ssl.CERT_NONE
 
-with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-    with context.wrap_socket(sock, server_hostname=serverIP) as ssock:
-        ssock.connect((serverIP, serverPort))
+def websocketHandler(websocket):
+    #recives message user wants to send from front end and sends it
+    #also starts recive message threads
 
-        while True:
-            if sendUserCreds(ssock):
-                break
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        with context.wrap_socket(sock, server_hostname=serverIP) as ssock:
+            ssock.connect((serverIP, serverPort))
 
-        receiveMessageThread = threading.Thread(target=receiveMessage, args=(ssock,))
-        receiveMessageThread.start()
+            #stop event to signal threads to stop when exiting
+            stopEvent = threading.Event()
 
-        while True:
-            try:
-                message = input("> ")
-                if message == "/quit":
+            receiveMessageThread = threading.Thread(target=receiveMessage, args=(ssock, websocket, stopEvent))
+            receiveMessageThread.start()
+
+            while True:
+                try:
+                    for message in websocket:
+                        try:
+                            jsonMessage = json.loads(message)
+                            #login recieved
+                            if jsonMessage.get("type") == "login":
+                                if sendUserCreds(ssock, jsonMessage.get("user"), jsonMessage.get("passwrd")):
+                                    websocket.send(json.dumps({"type": "login", "status": "success"}))
+                                else:
+                                    websocket.send(json.dumps({"type": "login", "status": "failed"}))
+                            #message recieved
+                            elif jsonMessage.get("type") == "message":
+                                ssock.sendall(jsonMessage.get("content").encode())
+
+                        except json.JSONDecodeError:
+                            print("Invalid JSON received")
+                            #send error on websocket
+                            websocket.send(json.dumps({"type": "error", "message": "Invalid JSON"}))
+                except KeyboardInterrupt:
+                    stopEvent.set()
+                    receiveMessageThread.join()
                     ssock.sendall(b"*----quit----*")
                     break
-                ssock.sendall(message.encode())
-            except KeyboardInterrupt:
-                ssock.sendall(b"*----quit----*")
-                break
+
+with serve(websocketHandler, "localhost", websocketPort) as server:
+    server.serve_forever()
+
     
 
